@@ -81,14 +81,24 @@ enum FloconAppIcon {
     ///
     /// iOS has no API that returns the app icon: its file names are listed under
     /// `CFBundleIcons`, which the asset catalog compiler generates.
-    private static func appIcon() -> UIImage? {
-        let info = Bundle.main.infoDictionary
+    ///
+    /// The flat PNG files listed in `CFBundleIconFiles` are read from the bundle with
+    /// `UIImage(contentsOfFile:)`, without going through the asset catalog. `CFBundleIconName`
+    /// is not loaded with `UIImage(named:)`: when the icon is an Icon Composer `.icon` file
+    /// (iOS 26), that name resolves to a layered icon stack and UIKit raises an assertion
+    /// (`-[_UIImageCGImageContent initWithCGImageSource:CGImage:scale:]`) that aborts the app.
+    private static func appIcon(bundle: Bundle = .main) -> UIImage? {
+        let info = bundle.infoDictionary
         let primary = (info?["CFBundleIcons"] as? [String: Any])?["CFBundlePrimaryIcon"] as? [String: Any]
-        var names: [String] = []
-        if let name = primary?["CFBundleIconName"] as? String { names.append(name) }
-        names += (primary?["CFBundleIconFiles"] as? [String]) ?? []
-        return names
-            .compactMap { UIImage(named: $0) }
+        let names = (primary?["CFBundleIconFiles"] as? [String]) ?? []
+        guard !names.isEmpty else { return nil }
+        let files = (bundle.paths(forResourcesOfType: "png", inDirectory: nil))
+            .filter { path in
+                let file = (path as NSString).lastPathComponent
+                return names.contains { file.hasPrefix($0) }
+            }
+        return files
+            .compactMap { UIImage(contentsOfFile: $0) }
             .max { $0.size.width * $0.scale < $1.size.width * $1.scale }
     }
     #endif
