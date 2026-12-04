@@ -16,13 +16,14 @@ enum FloconAppIcon {
     /// On iOS, the icon is resized and encoded off the main thread, with Core Graphics and
     /// ImageIO. On macOS, AppKit drawing stays on the main actor.
     ///
+    /// - Parameter bundle: The bundle to read the app icon from. Defaults to ``Bundle/main``.
     /// - Returns: The encoded icon, or `nil` if the app has no icon.
     @concurrent
-    static func base64PNG() async -> String? {
+    static func base64PNG(bundle: Bundle = .main) async -> String? {
         #if canImport(UIKit)
-        return uiKitBase64PNG()
+        return uiKitBase64PNG(bundle: bundle)
         #elseif canImport(AppKit)
-        return await MainActor.run { appKitBase64PNG() }
+        return await MainActor.run { appKitBase64PNG(bundle: bundle) }
         #else
         return nil
         #endif
@@ -30,8 +31,8 @@ enum FloconAppIcon {
 
     #if canImport(UIKit)
     /// Resizes with Core Graphics and encodes with ImageIO, which are safe off the main thread.
-    private static func uiKitBase64PNG() -> String? {
-        guard let cgImage = appIcon()?.cgImage else { return nil }
+    private static func uiKitBase64PNG(bundle: Bundle) -> String? {
+        guard let cgImage = appIcon(bundle: bundle)?.cgImage else { return nil }
         // in pixels: AppIcon60x60 is 60 points, but 120 pixels at @2x
         let pixelWidth = CGFloat(cgImage.width)
         let pixelHeight = CGFloat(cgImage.height)
@@ -60,8 +61,8 @@ enum FloconAppIcon {
     }
     #elseif canImport(AppKit)
     @MainActor
-    private static func appKitBase64PNG() -> String? {
-        let image = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    private static func appKitBase64PNG(bundle: Bundle) -> String? {
+        let image = NSWorkspace.shared.icon(forFile: bundle.bundlePath)
         let side = Int(maxSize)
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
