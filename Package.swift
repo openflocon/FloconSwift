@@ -32,6 +32,9 @@ let package = Package(
         .testTarget(
             name: "FloconTests",
             dependencies: ["Flocon"],
+            resources: [
+                .copy("Fixtures"),
+            ],
             swiftSettings: [
                 .enableUpcomingFeature("ApproachableConcurrency"),
             ],

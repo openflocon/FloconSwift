@@ -16,13 +16,14 @@ enum FloconAppIcon {
     /// On iOS, the icon is resized and encoded off the main thread, with Core Graphics and
     /// ImageIO. On macOS, AppKit drawing stays on the main actor.
     ///
+    /// - Parameter bundle: The bundle to read the app icon from. Defaults to ``Bundle/main``.
     /// - Returns: The encoded icon, or `nil` if the app has no icon.
     @concurrent
-    static func base64PNG() async -> String? {
+    static func base64PNG(bundle: Bundle = .main) async -> String? {
         #if canImport(UIKit)
-        return uiKitBase64PNG()
+        return uiKitBase64PNG(bundle: bundle)
         #elseif canImport(AppKit)
-        return await MainActor.run { appKitBase64PNG() }
+        return await MainActor.run { appKitBase64PNG(bundle: bundle) }
         #else
         return nil
         #endif
@@ -30,8 +31,8 @@ enum FloconAppIcon {
 
     #if canImport(UIKit)
     /// Resizes with Core Graphics and encodes with ImageIO, which are safe off the main thread.
-    private static func uiKitBase64PNG() -> String? {
-        guard let cgImage = appIcon()?.cgImage else { return nil }
+    private static func uiKitBase64PNG(bundle: Bundle) -> String? {
+        guard let cgImage = appIcon(bundle: bundle)?.cgImage else { return nil }
         // in pixels: AppIcon60x60 is 60 points, but 120 pixels at @2x
         let pixelWidth = CGFloat(cgImage.width)
         let pixelHeight = CGFloat(cgImage.height)
@@ -60,8 +61,8 @@ enum FloconAppIcon {
     }
     #elseif canImport(AppKit)
     @MainActor
-    private static func appKitBase64PNG() -> String? {
-        let image = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    private static func appKitBase64PNG(bundle: Bundle) -> String? {
+        let image = NSWorkspace.shared.icon(forFile: bundle.bundlePath)
         let side = Int(maxSize)
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
@@ -81,14 +82,24 @@ enum FloconAppIcon {
     ///
     /// iOS has no API that returns the app icon: its file names are listed under
     /// `CFBundleIcons`, which the asset catalog compiler generates.
-    private static func appIcon() -> UIImage? {
-        let info = Bundle.main.infoDictionary
+    ///
+    /// The flat PNG files listed in `CFBundleIconFiles` are read from the bundle with
+    /// `UIImage(contentsOfFile:)`, without going through the asset catalog. `CFBundleIconName`
+    /// is not loaded with `UIImage(named:)`: when the icon is an Icon Composer `.icon` file
+    /// (iOS 26), that name resolves to a layered icon stack and UIKit raises an assertion
+    /// (`-[_UIImageCGImageContent initWithCGImageSource:CGImage:scale:]`) that aborts the app.
+    private static func appIcon(bundle: Bundle = .main) -> UIImage? {
+        let info = bundle.infoDictionary
         let primary = (info?["CFBundleIcons"] as? [String: Any])?["CFBundlePrimaryIcon"] as? [String: Any]
-        var names: [String] = []
-        if let name = primary?["CFBundleIconName"] as? String { names.append(name) }
-        names += (primary?["CFBundleIconFiles"] as? [String]) ?? []
-        return names
-            .compactMap { UIImage(named: $0) }
+        let names = (primary?["CFBundleIconFiles"] as? [String]) ?? []
+        guard !names.isEmpty else { return nil }
+        let files = (bundle.paths(forResourcesOfType: "png", inDirectory: nil))
+            .filter { path in
+                let file = (path as NSString).lastPathComponent
+                return names.contains { file.hasPrefix($0) }
+            }
+        return files
+            .compactMap { UIImage(contentsOfFile: $0) }
             .max { $0.size.width * $0.scale < $1.size.width * $1.scale }
     }
     #endif
